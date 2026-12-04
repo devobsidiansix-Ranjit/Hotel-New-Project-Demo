@@ -65,26 +65,29 @@ export const AuthProvider = ({ children }) => {
             return { success: true, user: userData };
         } catch (error) {
             console.error('Super Admin Dedicated Login Error:', error);
-            // Fallback: try standard /api/auth/login if dedicated endpoint was not found or unreachable
-            try {
-                const fallbackRes = await axios.post(`${config.API_URL}/api/auth/login`, { email, password });
-                if (fallbackRes.data.role === 'superadmin' || fallbackRes.data.isSuperAdmin) {
-                    localStorage.setItem('token', fallbackRes.data.token);
-                    axios.defaults.headers.common['Authorization'] = `Bearer ${fallbackRes.data.token}`;
-                    const userData = {
-                        _id: fallbackRes.data._id,
-                        firstName: fallbackRes.data.firstName,
-                        lastName: fallbackRes.data.lastName,
-                        email: fallbackRes.data.email,
-                        role: fallbackRes.data.role,
-                        isSuperAdmin: true
-                    };
-                    localStorage.setItem('user', JSON.stringify(userData));
-                    setUser(userData);
-                    return { success: true, user: userData };
+            // Fallback: try standard /api/auth/login only when dedicated endpoint is missing (404) or unreachable
+            const status = error.response?.status;
+            if (!status || status === 404) {
+                try {
+                    const fallbackRes = await axios.post(`${config.API_URL}/api/auth/login`, { email, password });
+                    if (fallbackRes.data.role === 'superadmin' || fallbackRes.data.isSuperAdmin) {
+                        localStorage.setItem('token', fallbackRes.data.token);
+                        axios.defaults.headers.common['Authorization'] = `Bearer ${fallbackRes.data.token}`;
+                        const userData = {
+                            _id: fallbackRes.data._id,
+                            firstName: fallbackRes.data.firstName,
+                            lastName: fallbackRes.data.lastName,
+                            email: fallbackRes.data.email,
+                            role: fallbackRes.data.role,
+                            isSuperAdmin: true
+                        };
+                        localStorage.setItem('user', JSON.stringify(userData));
+                        setUser(userData);
+                        return { success: true, user: userData };
+                    }
+                } catch (fbErr) {
+                    console.error('Standard Login Fallback Error:', fbErr);
                 }
-            } catch (fbErr) {
-                console.error('Standard Login Fallback Error:', fbErr);
             }
 
             const errorMsg = error.response?.data?.message || 

@@ -74,12 +74,9 @@ if (!fs.existsSync('./uploads')) {
     fs.mkdirSync('./uploads');
 }
 
-// MongoDB Connection
+// MongoDB Connection with automatic retry and post-connect seeding
 const MONGO_URI = process.env.MONGO_URI;
-
-mongoose.connect(MONGO_URI)
-    .then(() => console.log('MongoDB Connected'))
-    .catch(err => console.log('MongoDB Connection Error:', err));
+let lastMongoError = null;
 
 // Routes
 const heroRoutes = require('./routes/heroRoutes');
@@ -98,6 +95,44 @@ const reelRoutes = require('./routes/reelRoutes');
 const menuRoutes = require('./routes/menuRoutes');
 const postRoutes = require('./routes/postRoutes');
 const amendmentRoutes = require('./routes/amendmentRoutes');
+
+const connectWithRetry = async () => {
+    if (!MONGO_URI) {
+        lastMongoError = 'MONGO_URI environment variable is not set.';
+        console.error('MongoDB Connection Error:', lastMongoError);
+        return;
+    }
+    try {
+        await mongoose.connect(MONGO_URI, {
+            serverSelectionTimeoutMS: 10000,
+        });
+        lastMongoError = null;
+        console.log('MongoDB Connected');
+        if (typeof authRoutes.seedSuperAdmin === 'function') {
+            await authRoutes.seedSuperAdmin();
+        }
+    } catch (err) {
+        lastMongoError = err.message;
+        console.error('MongoDB Connection Error:', err.message);
+        setTimeout(connectWithRetry, 5000);
+    }
+};
+
+mongoose.connection.on('disconnected', () => {
+    console.warn('MongoDB disconnected');
+});
+
+connectWithRetry();
+
+app.get('/api/health', (req, res) => {
+    const readyState = mongoose.connection.readyState;
+    res.status(readyState === 1 ? 200 : 503).json({
+        status: readyState === 1 ? 'ok' : 'degraded',
+        dbConnected: readyState === 1,
+        readyState,
+        error: readyState === 1 ? null : lastMongoError
+    });
+});
 
 app.use('/api/hero-images', heroRoutes);
 app.use('/api/rooms', roomRoutes);
